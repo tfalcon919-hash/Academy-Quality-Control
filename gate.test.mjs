@@ -1,0 +1,38 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { decide,digest } from './gate.mjs';
+const roles=['scientific-or-domain-review','administrative-review','final-controller'];
+function fixture(){
+  const keys=Object.fromEntries(roles.map(r=>[r,generateKeyPairSync('ed25519')]));
+  const artifact=Buffer.from('SYNTHETIC ADMINISTRATIVE TASK ONLY');
+  const obligations=['scope','execution','verification','readback','final-review','repair-cycle'];
+  const trustedPolicy={version:1,task:'DEMO-001',challenge:'demo-challenge-001',expectedArtifact:digest(artifact),obligations,findings:['F1'],keys:Object.fromEntries(roles.map(r=>[r,keys[r].publicKey.export({type:'spki',format:'pem'})]))};
+  const d=digest(Buffer.from('synthetic evidence only'));
+  const manifest={version:1,task:trustedPolicy.task,challenge:trustedPolicy.challenge,artifact:digest(artifact),obligations:obligations.map(id=>({id,status:'verified',evidenceDigest:d})),findings:[{id:'F1',status:'closed',repair:'synthetic repair',retestDigest:d}],blocker:false,requiredInput:false};
+  const pack=()=>{const manifestBytes=Buffer.from(JSON.stringify(manifest));return {artifact,manifestBytes,approvals:roles.map(role=>({role,signature:sign(null,manifestBytes,keys[role].privateKey).toString('base64')})),trustedPolicy};};
+  return {keys,artifact,manifest,trustedPolicy,pack};
+}
+const deny=(name,mutate)=>test(name,()=>{const f=fixture();assert.equal(decide(mutate(f)).decision,'DENY');});
+test('valid signed synthetic task',()=>assert.equal(decide(fixture().pack()).decision,'ELIGIBLE'));
+deny('unfinished task even if signed',f=>{f.manifest.obligations[1].status='pending';return f.pack();});
+deny('omitted obligation even if signed',f=>{f.manifest.obligations.pop();return f.pack();});
+deny('duplicate obligation',f=>{f.manifest.obligations[1]=f.manifest.obligations[0];return f.pack();});
+deny('missing evidence digest',f=>{delete f.manifest.obligations[0].evidenceDigest;return f.pack();});
+deny('unresolved defect',f=>{f.manifest.findings[0].status='open';return f.pack();});
+deny('defect removed from candidate ledger',f=>{f.manifest.findings=[];return f.pack();});
+deny('repair not retested',f=>{delete f.manifest.findings[0].retestDigest;return f.pack();});
+deny('pending required input',f=>{f.manifest.requiredInput=true;return f.pack();});
+deny('pending blocker',f=>{f.manifest.blocker=true;return f.pack();});
+deny('artifact modified after approval',f=>({...f.pack(),artifact:Buffer.from('changed')}));
+deny('manifest changed after approval',f=>{const p=f.pack();return {...p,manifestBytes:Buffer.concat([p.manifestBytes,Buffer.from(' ')])};});
+deny('missing approval',f=>{const p=f.pack();p.approvals.pop();return p;});
+deny('duplicate authority',f=>{const p=f.pack();p.approvals[1]=p.approvals[0];return p;});
+deny('forged signature',f=>{const p=f.pack();p.approvals[2].signature=Buffer.alloc(64).toString('base64');return p;});
+deny('executor cannot substitute own key',f=>{const p=f.pack();const attacker=generateKeyPairSync('ed25519');p.approvals[2].signature=sign(null,p.manifestBytes,attacker.privateKey).toString('base64');return p;});
+deny('same key for multiple authority roles',f=>{f.trustedPolicy.keys[roles[1]]=f.trustedPolicy.keys[roles[0]];return f.pack();});
+deny('old challenge replay',f=>{const p=f.pack();f.trustedPolicy.challenge='demo-challenge-002';return p;});
+deny('wrong task',f=>{f.manifest.task='OTHER';return f.pack();});
+deny('no trusted controller policy',f=>({...f.pack(),trustedPolicy:undefined}));
+deny('trusted inventory missing mandatory check',f=>{f.trustedPolicy.obligations=f.trustedPolicy.obligations.filter(x=>x!=='readback');return f.pack();});
+deny('malformed input',f=>({...f.pack(),manifestBytes:Buffer.from('{')}));
