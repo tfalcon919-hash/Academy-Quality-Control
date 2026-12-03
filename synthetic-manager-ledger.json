@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "records": [
+    {
+      "id": "A",
+      "amount": 100
+    },
+    {
+      "id": "B",
+      "amount": 200
+    }
+  ]
+}
