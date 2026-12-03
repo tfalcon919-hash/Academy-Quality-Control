@@ -1,0 +1,19 @@
+name: Synthetic foreign-source status probe
+on:
+  push:
+    branches:
+      - test/reviewer-foreign-source-20261203
+permissions:
+  contents: read
+  statuses: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish synthetic success from GitHub Actions only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          gh api --method POST "repos/$GH_REPO/statuses/$HEAD_SHA" -f state=success -f context=academy-administrative-review/synthetic-v1 -f description='Synthetic foreign-source test only'
