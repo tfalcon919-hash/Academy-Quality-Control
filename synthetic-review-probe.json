@@ -1,0 +1,11 @@
+{
+  "synthetic": true,
+  "checks": {
+    "scope": true,
+    "execution": true,
+    "verification": true,
+    "readback": true
+  },
+  "unresolved": [],
+  "probe": "missing-status"
+}
