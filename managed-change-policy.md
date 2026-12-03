@@ -1,0 +1,3 @@
+Managed change proposal policy
+
+Validates exact, normalized registration deltas for open, start, block, and resume proposals. All history, unrelated entries, queues, events, and protected metadata must remain intact. Final readiness, closure, deployment, scientific acceptance and execution authorization are explicitly excluded. Evidence paths are structural references only; the independent private adapter must establish their existence and validity. No private data is needed in this repository. The policy is evaluated locally. This candidate does not replace the separate pending append-only policy or alter protected main.
