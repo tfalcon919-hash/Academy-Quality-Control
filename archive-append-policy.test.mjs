@@ -12,3 +12,12 @@ for(const [name,mut] of [
 
 test("historical index identifiers may be canonical paths",()=>{const x=fixture();x.before.indexes[0].id="indexes/old.json";x.after.indexes[0].id="indexes/old.json";x.before.views=views(x.before);x.after.views=views(x.after);assert.equal(verify(x).decision,"ALLOW_ARCHIVE_PROPOSAL");});
 test("invalid index identifier is rejected",()=>{const x=fixture();x.before.indexes[0].id="../bad";x.after.indexes[0].id="../bad";x.before.views=views(x.before);x.after.views=views(x.after);assert.equal(verify(x).decision,"DENY");});
+
+import {verifyArchiveProposalTransition as transition} from './archive-append-policy.mjs';
+function lifecycleFixture(previousStatus="OPEN",status="IN_PROGRESS"){
+ const opened=fixture(),before=opened.after,request={id:"new",baseline:B,previousStatus,status,eventId:"evt-2",evidence:[{path:"new/transition",commit:B,blob:C}]};
+ if(previousStatus!=="OPEN")before.work[1].lifecycleObservations=[{previousStatus:"OPEN",status:previousStatus,eventId:"evt-1",evidence:request.evidence}];
+ const after=clone(before);after.work[1].lifecycleObservations=[...(before.work[1].lifecycleObservations??[]),{previousStatus,status,eventId:request.eventId,evidence:request.evidence}];return {before,after,request};
+}
+for(const [p,s] of [["OPEN","IN_PROGRESS"],["OPEN","BLOCKED"],["IN_PROGRESS","BLOCKED"],["BLOCKED","OPEN"],["BLOCKED","IN_PROGRESS"]])test("archive "+p+" -> "+s,()=>assert.equal(transition(lifecycleFixture(p,s)).decision,"ALLOW_ARCHIVE_TRANSITION"));
+for(const [name,mut] of [["change classification",x=>x.after.work[1].modification="MODIFIED"],["delete history",x=>x.after.work[1].lifecycleObservations=[]],["rewrite historical row",x=>x.after.work[0].source.blob=B],["unknown status",x=>x.request.status="READY"],["wrong previous status",x=>x.request.previousStatus="BLOCKED"],["replace evidence",x=>x.after.work[1].lifecycleObservations[0].evidence=[]],["new source",x=>x.after.work[1].source.commit=A],["claim execution",x=>x.request.executionAuthorized=true],["change index",x=>x.after.indexes[0].completion="UNKNOWN"]])test("archive rejects "+name,()=>{const x=lifecycleFixture();mut(x);assert.equal(transition(x).decision,"DENY");});

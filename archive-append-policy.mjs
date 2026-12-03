@@ -48,3 +48,22 @@ export function verifyArchiveProposalAppend(input){
   return {decision:"ALLOW_ARCHIVE_PROPOSAL",changeId:q.id,executionAuthorized:false,publicationAllowed:false,finalAcceptance:false};
  }catch{return deny("ARCHIVE_VALIDATION_FAILED");}
 }
+
+// Lifecycle-only archive update: preserve the original classification and
+// references; append exactly one observation from the pinned baseline.
+const legal={OPEN:["IN_PROGRESS","BLOCKED"],IN_PROGRESS:["BLOCKED"],BLOCKED:["OPEN","IN_PROGRESS"]};
+export function verifyArchiveProposalTransition(input){
+ try{
+  if(!json(input)||!exact(input,["before","after","request"]))return deny("INVALID_ENVELOPE");
+  const {before:b,after:a,request:q}=input;
+  if(!valid(b)||!valid(a)||!exact(q,["id","baseline","previousStatus","status","eventId","evidence"])||!id(q.id)||!hex(q.baseline)||!id(q.eventId)||!Object.hasOwn(legal,q.previousStatus)||!legal[q.previousStatus].includes(q.status)||!Array.isArray(q.evidence)||!q.evidence.length||!q.evidence.every(x=>ref(x)&&x.commit===q.baseline)||new Set(q.evidence.map(x=>x.path)).size!==q.evidence.length)return deny("INVALID_TRANSITION");
+  const row=b.work.find(x=>x.id===q.id);
+  if(!row||row.domain!=="CHANGE"||row.completion!=="INCOMPLETE"||row.modification!=="UNMODIFIED_FOR_REQUEST"||row.detail!=="Administrative request proposal; no implementation or acceptance recorded.")return deny("ARCHIVE_TARGET_NOT_QUALIFIED");
+  const history=row.lifecycleObservations??[];
+  if(!Array.isArray(history)||history.some((x,i)=>!exact(x,["previousStatus","status","eventId","evidence"])||!Object.hasOwn(legal,x.previousStatus)||!legal[x.previousStatus].includes(x.status)||!id(x.eventId)||!Array.isArray(x.evidence)||!x.evidence.length||!x.evidence.every(ref)||x.previousStatus!==(i?history[i-1].status:"OPEN"))||new Set(history.map(x=>x.eventId)).size!==history.length||history.some(x=>x.eventId===q.eventId)||(history.at(-1)?.status??"OPEN")!==q.previousStatus)return deny("ARCHIVE_HISTORY_INVALID");
+  if(!same(b.protectedMetadata,a.protectedMetadata)||!same(b.indexes,a.indexes)||!same(b.views,a.views))return deny("PROTECTED_ARCHIVE_CHANGED");
+  const next={...row,lifecycleObservations:[...history,{previousStatus:q.previousStatus,status:q.status,eventId:q.eventId,evidence:q.evidence}]};
+  if(!same(a.work,b.work.map(x=>x.id===q.id?next:x)))return deny("ARCHIVE_DELTA_MISMATCH");
+  return {decision:"ALLOW_ARCHIVE_TRANSITION",changeId:q.id,eventId:q.eventId,executionAuthorized:false,publicationAllowed:false,finalAcceptance:false};
+ }catch{return deny("ARCHIVE_VALIDATION_FAILED");}
+}
