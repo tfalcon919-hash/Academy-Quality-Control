@@ -1,0 +1,9 @@
+{
+  "synthetic": true,
+  "checks": {
+    "scope": true,
+    "execution": true,
+    "verification": true
+  },
+  "unresolved": []
+}
