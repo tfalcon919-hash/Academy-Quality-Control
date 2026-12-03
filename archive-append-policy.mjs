@@ -32,7 +32,7 @@ function viewRows(c){return specs.map(([key,collection,field,states])=>{const id
 function valid(s){
  if(!exact(s,["work","indexes","views","protectedMetadata"])||!plain(s.protectedMetadata))return false;
  for(const collection of ["work","indexes"]){
-  const rows=s[collection];if(!Array.isArray(rows)||!rows.every(x=>plain(x)&&id(x.id)&&classification.includes(x.completion)&&(collection==="indexes"||modification.includes(x.modification))&&ref(x.source)&&(!Object.hasOwn(x,"evidence")||Array.isArray(x.evidence)&&x.evidence.every(ref)))||new Set(rows.map(x=>x.id)).size!==rows.length)return false;
+  const rows=s[collection];if(!Array.isArray(rows)||!rows.every(x=>plain(x)&&(collection==="indexes"?path(x.id):id(x.id))&&classification.includes(x.completion)&&(collection==="indexes"||modification.includes(x.modification))&&ref(x.source)&&(!Object.hasOwn(x,"evidence")||Array.isArray(x.evidence)&&x.evidence.every(ref)))||new Set(rows.map(x=>x.id)).size!==rows.length)return false;
  }
  return same(s.views,viewRows(s));
 }
