@@ -1,0 +1,12 @@
+{
+  "synthetic": true,
+  "checks": {
+    "scope": true,
+    "execution": false,
+    "verification": true,
+    "readback": true
+  },
+  "unresolved": [
+    "synthetic-defect"
+  ]
+}
