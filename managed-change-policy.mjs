@@ -22,15 +22,26 @@ const statusVocabulary=["OPEN","IN_PROGRESS","READY","INTEGRATED_IN_CANDIDATE","
 const allowedKinds=["CURRICULUM_GAP","CONTENT_SUPPLEMENT","SCIENTIFIC_CORRECTION","ASSESSMENT_CORRECTION","PROJECT_CHANGE","SOURCE_CHANGE","VISUAL_OR_TECHNICAL_FINDING","OTHER"];
 function uniqueIds(rows){return Array.isArray(rows)&&rows.every(x=>plain(x)&&id(x.id))&&new Set(rows.map(x=>x.id)).size===rows.length;}
 function snapshot(s){
- return exact(s,["entries","requested","working","ready","published","events","cursor","protectedMetadata"])&&
-  uniqueIds(s.entries)&&s.entries.every(x=>statusVocabulary.includes(x.status)&&["MANAGED_CHANGE","IMPORTED_OBSERVATION"].includes(x.recordForm))&&
-  [s.requested,s.working,s.ready,s.published].every(uniqueIds)&&
-  new Set([...s.requested,...s.working,...s.ready].map(x=>x.id)).size===s.requested.length+s.working.length+s.ready.length&&
-  [...s.requested,...s.working,...s.ready].every(x=>s.entries.some(y=>x.id===y.id))&&
-  s.requested.every(x=>s.entries.some(y=>x.id===y.id&&["OPEN","BLOCKED"].includes(y.status)))&&
-  s.working.every(x=>s.entries.some(y=>x.id===y.id&&["IN_PROGRESS","READY","INTEGRATED_IN_CANDIDATE","INTEGRATED_IN_CANONICAL"].includes(y.status)))&&
-  Array.isArray(s.events)&&s.events.every((e,i)=>plain(e)&&id(e.id)&&e.sequence===i+1)&&new Set(s.events.map(e=>e.id)).size===s.events.length&&
-  exact(s.cursor,["sequence","eventId"])&&s.cursor.sequence===s.events.length&&s.cursor.eventId===(s.events.at(-1)?.id??null)&&plain(s.protectedMetadata);
+ if(!exact(s,["entries","requested","working","ready","published","events","cursor","protectedMetadata"])||
+  !uniqueIds(s.entries)||!s.entries.every(x=>statusVocabulary.includes(x.status)&&["MANAGED_CHANGE","IMPORTED_OBSERVATION"].includes(x.recordForm))||
+  ![s.requested,s.working,s.ready,s.published].every(uniqueIds)||
+  new Set([...s.requested,...s.working,...s.ready].map(x=>x.id)).size!==s.requested.length+s.working.length+s.ready.length||
+  ![...s.requested,...s.working,...s.ready].every(x=>s.entries.some(y=>x.id===y.id))||
+  !s.requested.every(x=>s.entries.some(y=>x.id===y.id&&["OPEN","BLOCKED"].includes(y.status)))||
+  !s.working.every(x=>s.entries.some(y=>x.id===y.id&&["IN_PROGRESS","READY","INTEGRATED_IN_CANDIDATE","INTEGRATED_IN_CANONICAL"].includes(y.status)))||
+  !Array.isArray(s.events)||!s.events.every((e,i)=>plain(e)&&id(e.id)&&e.sequence===i+1)||
+  new Set(s.events.map(e=>e.id)).size!==s.events.length||
+  !exact(s.cursor,["sequence","eventId"])||s.cursor.sequence!==s.events.length||
+  s.cursor.eventId!==(s.events.at(-1)?.id??null)||!plain(s.protectedMetadata))return false;
+ // A managed row must agree with its canonical register entry before any
+ // transition is evaluated. Imported historical rows retain their legacy shape.
+ const byId=new Map(s.entries.map(x=>[x.id,x]));
+ for(const row of [...s.requested,...s.working]){
+  const entry=byId.get(row.id);
+  if(entry.recordForm==="MANAGED_CHANGE"&&
+   (!exact(row,["id","status","target"])||row.status!==entry.status||row.target!==entry.target?.path))return false;
+ }
+ return true;
 }
 const deny=reason=>({decision:"DENY",reason});
 export function verifyManagedChangeTransaction(input){
