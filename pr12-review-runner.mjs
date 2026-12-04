@@ -159,7 +159,19 @@ function mismatchPaths(actual, expected, path = "", out = []) {
 export function verifyRule(rule, ownerSnapshot) {
   ensure(ownerSnapshot && same(ownerSnapshot, EXPECTED_RULE), "OWNER_RULE_SNAPSHOT_MISMATCH");
   const actual = ruleProjection(rule, ownerSnapshot);
-  if (!same(actual, ownerSnapshot)) {
+  // GitHub may serialize the same updated_at instant with a different timezone offset.
+  // Compare the instant, not the textual timezone representation; real timestamp drift still blocks.
+  const actualUpdatedAt = Date.parse(actual.updated_at);
+  const expectedUpdatedAt = Date.parse(ownerSnapshot.updated_at);
+  if (Number.isFinite(actualUpdatedAt) && Number.isFinite(expectedUpdatedAt) &&
+      actualUpdatedAt === expectedUpdatedAt) {
+    actual.updated_at = new Date(actualUpdatedAt).toISOString();
+    const normalizedExpected = {...ownerSnapshot, updated_at: new Date(expectedUpdatedAt).toISOString()};
+    if (!same(actual, normalizedExpected)) {
+      ruleMismatchPaths = mismatchPaths(actual, normalizedExpected);
+      throw Error("PUBLIC_RULE_SNAPSHOT_MISMATCH");
+    }
+  } else if (!same(actual, ownerSnapshot)) {
     ruleMismatchPaths = mismatchPaths(actual, ownerSnapshot);
     throw Error("PUBLIC_RULE_SNAPSHOT_MISMATCH");
   }
@@ -400,8 +412,11 @@ export function runSelfTests() {
   let treeDenied = false;
   try { verifyTree(fakeTree(P.headTree, BASE_FILES), P.headTree, HEAD_FILES); } catch { treeDenied = true; }
   ensure(treeDenied, "SELF_TEST_TREE_DENIAL");
+  const timezoneRule = JSON.parse(JSON.stringify(EXPECTED_RULE));
+  timezoneRule.updated_at = new Date(Date.parse(EXPECTED_RULE.updated_at)).toISOString();
+  ensure(verifyRule(timezoneRule, EXPECTED_RULE), "SELF_TEST_TIMEZONE_EQUIVALENCE");
   const diagnosticRule = JSON.parse(JSON.stringify(EXPECTED_RULE));
-  diagnosticRule.updated_at = "mismatch";
+  diagnosticRule.updated_at = "2026-12-04T14:46:38.559+02:00";
   try { verifyRule(diagnosticRule, EXPECTED_RULE); } catch {}
   ensure(ruleMismatchPaths.length === 1 && ruleMismatchPaths[0] === "updated_at", "SELF_TEST_RULE_DIAGNOSTIC");
   let testsDenied = false;
