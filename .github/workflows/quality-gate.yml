@@ -15,4 +15,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: node --check pr12-review-runner.mjs
       - run: node --test gate.test.mjs append-only-policy.test.mjs append-only-schema.test.mjs
