@@ -399,8 +399,8 @@ export function runSelfTests() {
   verifyRule(EXPECTED_RULE, EXPECTED_RULE);
   verifyTree(fakeTree(P.baseTree, BASE_FILES), P.baseTree, BASE_FILES);
   verifyTree(fakeTree(P.headTree, HEAD_FILES), P.headTree, HEAD_FILES);
-  const tapSummary = parseTestSummary("# tests 137\\n# pass 137\\n# fail 0\\n# cancelled 0\\n# skipped 0\\n# todo 0\\n");
-  const specSummary = parseTestSummary("ℹ tests 137\\nℹ pass 137\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\n");
+  const tapSummary = parseTestSummary("# tests 137\n# pass 137\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n");
+  const specSummary = parseTestSummary("ℹ tests 137\nℹ pass 137\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\n");
   ensure(tapSummary.passed === 137 && specSummary.passed === 137, "SELF_TEST_SUMMARY_REPORTERS");
   let denied = 0;
   for (const mutate of [
