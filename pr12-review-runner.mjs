@@ -191,11 +191,14 @@ export function verifyTree(tree, expectedSha, expectedFiles) {
   return true;
 }
 export function parseTestSummary(output) {
-  const tests = output.match(/# tests\s+(\d+)/);
-  const pass = output.match(/# pass\s+(\d+)/);
-  const fail = output.match(/# fail\s+(\d+)/);
-  const skipped = output.match(/# skipped\s+(\d+)/);
-  const todo = output.match(/# todo\s+(\d+)/);
+  // Node's test runner uses TAP summary markers in some environments and
+  // the spec reporter's "ℹ" markers in others (notably Windows terminals).
+  const marker = "(?:#|ℹ)";
+  const tests = output.match(new RegExp("(?:^|\\n)\\s*" + marker + "\\s*tests\\s+(\\d+)", "m"));
+  const pass = output.match(new RegExp("(?:^|\\n)\\s*" + marker + "\\s*pass\\s+(\\d+)", "m"));
+  const fail = output.match(new RegExp("(?:^|\\n)\\s*" + marker + "\\s*fail\\s+(\\d+)", "m"));
+  const skipped = output.match(new RegExp("(?:^|\\n)\\s*" + marker + "\\s*skipped\\s+(\\d+)", "m"));
+  const todo = output.match(new RegExp("(?:^|\\n)\\s*" + marker + "\\s*todo\\s+(\\d+)", "m"));
   ensure(tests && pass && fail && skipped && todo, "LOCAL_TEST_SUMMARY_MISSING");
   const result = {tests: Number(tests[1]), passed: Number(pass[1]), failed: Number(fail[1]), skipped: Number(skipped[1]), todo: Number(todo[1])};
   ensure(result.tests === P.testCount && result.passed === P.testCount && result.failed === 0 &&
@@ -396,8 +399,9 @@ export function runSelfTests() {
   verifyRule(EXPECTED_RULE, EXPECTED_RULE);
   verifyTree(fakeTree(P.baseTree, BASE_FILES), P.baseTree, BASE_FILES);
   verifyTree(fakeTree(P.headTree, HEAD_FILES), P.headTree, HEAD_FILES);
-  const summary = parseTestSummary("# tests 137\n# pass 137\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n");
-  ensure(summary.passed === 137, "SELF_TEST_SUMMARY");
+  const tapSummary = parseTestSummary("# tests 137\\n# pass 137\\n# fail 0\\n# cancelled 0\\n# skipped 0\\n# todo 0\\n");
+  const specSummary = parseTestSummary("ℹ tests 137\\nℹ pass 137\\nℹ fail 0\\nℹ cancelled 0\\nℹ skipped 0\\nℹ todo 0\\n");
+  ensure(tapSummary.passed === 137 && specSummary.passed === 137, "SELF_TEST_SUMMARY_REPORTERS");
   let denied = 0;
   for (const mutate of [
     r => {r.bypass_actors = [{actor_id: 1}];},
