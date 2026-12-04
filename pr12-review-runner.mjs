@@ -128,6 +128,7 @@ function readNormal(path, maxBytes) {
   ensure(s.isFile() && !s.isSymbolicLink() && s.nlink === 1 && s.size > 0 && s.size <= maxBytes, "UNSAFE_LOCAL_FILE");
   return readFileSync(path);
 }
+let ruleMismatchPaths = [];
 function ruleProjection(rule, ownerSnapshot) {
   return {
     id: rule.id, name: rule.name, target: rule.target, source: rule.source,
@@ -136,9 +137,33 @@ function ruleProjection(rule, ownerSnapshot) {
     bypass_actors: Object.hasOwn(rule, "bypass_actors") ? rule.bypass_actors : ownerSnapshot.bypass_actors
   };
 }
+function mismatchPaths(actual, expected, path = "", out = []) {
+  if (same(actual, expected)) return out;
+  if (actual && expected && typeof actual === "object" && typeof expected === "object" &&
+      !Array.isArray(actual) && !Array.isArray(expected)) {
+    for (const key of new Set([...Object.keys(actual), ...Object.keys(expected)])) {
+      mismatchPaths(actual[key], expected[key], path ? path + "." + key : key, out);
+    }
+    return out;
+  }
+  if (Array.isArray(actual) && Array.isArray(expected)) {
+    if (actual.length !== expected.length) out.push((path || "$") + ".length");
+    for (let i = 0; i < Math.min(actual.length, expected.length); i++) {
+      mismatchPaths(actual[i], expected[i], (path || "$") + "[" + i + "]", out);
+    }
+    return out;
+  }
+  out.push(path || "$");
+  return out;
+}
 export function verifyRule(rule, ownerSnapshot) {
   ensure(ownerSnapshot && same(ownerSnapshot, EXPECTED_RULE), "OWNER_RULE_SNAPSHOT_MISMATCH");
-  ensure(same(ruleProjection(rule, ownerSnapshot), ownerSnapshot), "PUBLIC_RULE_SNAPSHOT_MISMATCH");
+  const actual = ruleProjection(rule, ownerSnapshot);
+  if (!same(actual, ownerSnapshot)) {
+    ruleMismatchPaths = mismatchPaths(actual, ownerSnapshot);
+    throw Error("PUBLIC_RULE_SNAPSHOT_MISMATCH");
+  }
+  ruleMismatchPaths = [];
   return true;
 }
 export function verifyTree(tree, expectedSha, expectedFiles) {
@@ -375,10 +400,14 @@ export function runSelfTests() {
   let treeDenied = false;
   try { verifyTree(fakeTree(P.headTree, BASE_FILES), P.headTree, HEAD_FILES); } catch { treeDenied = true; }
   ensure(treeDenied, "SELF_TEST_TREE_DENIAL");
+  const diagnosticRule = JSON.parse(JSON.stringify(EXPECTED_RULE));
+  diagnosticRule.updated_at = "mismatch";
+  try { verifyRule(diagnosticRule, EXPECTED_RULE); } catch {}
+  ensure(ruleMismatchPaths.length === 1 && ruleMismatchPaths[0] === "updated_at", "SELF_TEST_RULE_DIAGNOSTIC");
   let testsDenied = false;
   try { parseTestSummary("# tests 137\n# pass 136\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n"); } catch { testsDenied = true; }
   ensure(testsDenied, "SELF_TEST_FAILED_TEST_DENIAL");
-  return 9;
+  return 10;
 }
 async function main() {
   ensure(process.platform === "win32" && /^D:\\/i.test(ROOT), "WINDOWS_D_RUNTIME_REQUIRED");
@@ -449,7 +478,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       reason: /^[A-Z0-9_]+$/.test(reason) ? reason : "LOCAL_OR_API_ERROR",
       statusMayHaveBeenWritten: statusPostAttempted,
       mergeAuthorized: false, publicationAllowed: false,
-      scientificApproval: false, registrationAllowed: false
+      scientificApproval: false, registrationAllowed: false,
+      publicRuleMismatchPaths: ruleMismatchPaths
     }, null, 2));
     process.exitCode = 1;
   }
