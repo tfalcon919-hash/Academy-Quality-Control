@@ -398,6 +398,8 @@ async function main() {
   const result = await withReviewer(key, async ({get, post}) => {
     const evidence = await verifyLiveEvidence(get, ROOT);
     const localTests = await runLocalPolicyTests(get, ROOT);
+    const finalEvidence = await verifyLiveEvidence(get, ROOT);
+    ensure(same(evidence, finalEvidence), "PUBLIC_EVIDENCE_MOVED_DURING_REVIEW");
     statusPostAttempted = true;
     const statusResponse = await post({
       context: P.context, state: "success",
