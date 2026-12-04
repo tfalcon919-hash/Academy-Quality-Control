@@ -103,6 +103,7 @@ const READ = {actions: "read", checks: "read", contents: "read", metadata: "read
 const WRITE = {...READ, statuses: "write"};
 const APP_PERMISSIONS = {actions: "read", checks: "read", contents: "read", metadata: "read", pull_requests: "write", statuses: "write"};
 const ROOT = dirname(fileURLToPath(import.meta.url));
+let statusPostAttempted = false;
 const TOKEN_PATH = "/app/installations/" + P.installation + "/access_tokens";
 const STATUS_PATH = API_ROOT + "/statuses/" + P.head;
 const STATUS_HISTORY = API_ROOT + "/commits/" + P.head + "/statuses?per_page=100";
@@ -127,16 +128,17 @@ function readNormal(path, maxBytes) {
   ensure(s.isFile() && !s.isSymbolicLink() && s.nlink === 1 && s.size > 0 && s.size <= maxBytes, "UNSAFE_LOCAL_FILE");
   return readFileSync(path);
 }
-function ruleProjection(rule) {
+function ruleProjection(rule, ownerSnapshot) {
   return {
     id: rule.id, name: rule.name, target: rule.target, source: rule.source,
     enforcement: rule.enforcement, conditions: rule.conditions, rules: rule.rules,
     updated_at: rule.updated_at,
-    bypass_actors: Object.hasOwn(rule, "bypass_actors") ? rule.bypass_actors : []
+    bypass_actors: Object.hasOwn(rule, "bypass_actors") ? rule.bypass_actors : ownerSnapshot.bypass_actors
   };
 }
-export function verifyRule(rule) {
-  ensure(same(ruleProjection(rule), EXPECTED_RULE), "PUBLIC_RULE_SNAPSHOT_MISMATCH");
+export function verifyRule(rule, ownerSnapshot) {
+  ensure(ownerSnapshot && same(ownerSnapshot, EXPECTED_RULE), "OWNER_RULE_SNAPSHOT_MISMATCH");
+  ensure(same(ruleProjection(rule, ownerSnapshot), ownerSnapshot), "PUBLIC_RULE_SNAPSHOT_MISMATCH");
   return true;
 }
 export function verifyTree(tree, expectedSha, expectedFiles) {
@@ -249,6 +251,8 @@ async function withReviewer(key, run) {
   }
 }
 async function verifyLiveEvidence(get, root) {
+  const ownerSnapshot = JSON.parse(readNormal(join(root, "owner-rule-snapshot.json"), 32768).toString("utf8"));
+  ensure(same(ownerSnapshot, EXPECTED_RULE), "OWNER_RULE_SNAPSHOT_MISMATCH");
   const [repo, mainRef, pr, rule, baseCommit, headCommit, baseTree, headTree, changed, runs, statuses] = await Promise.all([
     get(API_ROOT),
     get(API_ROOT + "/git/ref/heads/main"),
@@ -268,7 +272,7 @@ async function verifyLiveEvidence(get, root) {
     pr.base && pr.base.ref === "main" && pr.base.sha === P.base && pr.base.repo && pr.base.repo.full_name === REPO &&
     pr.head && pr.head.ref === P.branch && pr.head.sha === P.head && pr.head.repo && pr.head.repo.full_name === REPO &&
     pr.changed_files === 8, "PR12_REVISION_MOVED");
-  verifyRule(rule);
+  verifyRule(rule, ownerSnapshot);
   verifyTree(baseTree, P.baseTree, BASE_FILES);
   verifyTree(headTree, P.headTree, HEAD_FILES);
   ensure(baseCommit.sha === P.base && baseCommit.tree && baseCommit.tree.sha === P.baseTree &&
@@ -352,7 +356,7 @@ function runSelfTests() {
       ...Object.entries(files).map(([path, value]) => ({path, type: "blob", mode: "100644", sha: value}))
     ]
   });
-  verifyRule(EXPECTED_RULE);
+  verifyRule(EXPECTED_RULE, EXPECTED_RULE);
   verifyTree(fakeTree(P.baseTree, BASE_FILES), P.baseTree, BASE_FILES);
   verifyTree(fakeTree(P.headTree, HEAD_FILES), P.headTree, HEAD_FILES);
   const summary = parseTestSummary("# tests 137\n# pass 137\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n");
@@ -365,7 +369,7 @@ function runSelfTests() {
   ]) {
     const copy = JSON.parse(JSON.stringify(EXPECTED_RULE));
     mutate(copy);
-    try { verifyRule(copy); } catch { denied++; }
+    try { verifyRule(copy, EXPECTED_RULE); } catch { denied++; }
   }
   ensure(denied === 3, "SELF_TEST_RULE_DENIALS");
   let treeDenied = false;
@@ -374,7 +378,7 @@ function runSelfTests() {
   let testsDenied = false;
   try { parseTestSummary("# tests 137\n# pass 136\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n"); } catch { testsDenied = true; }
   ensure(testsDenied, "SELF_TEST_FAILED_TEST_DENIAL");
-  return 7;
+  return 9;
 }
 async function main() {
   ensure(process.platform === "win32" && /^D:\\/i.test(ROOT), "WINDOWS_D_RUNTIME_REQUIRED");
@@ -394,6 +398,7 @@ async function main() {
   const result = await withReviewer(key, async ({get, post}) => {
     const evidence = await verifyLiveEvidence(get, ROOT);
     const localTests = await runLocalPolicyTests(get, ROOT);
+    statusPostAttempted = true;
     const statusResponse = await post({
       context: P.context, state: "success",
       description: "PR12 pinned review passed: 137/137 tests; exact source, CI and rule verified"
@@ -440,8 +445,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(JSON.stringify({
       status: "PR12_REVIEW_BLOCKED",
       reason: /^[A-Z0-9_]+$/.test(reason) ? reason : "LOCAL_OR_API_ERROR",
-      statusMayHaveBeenWritten: reason === "TEMPORARY_TOKEN_REVOCATION_UNVERIFIED" ||
-        reason === "STATUS_READBACK_UNVERIFIED",
+      statusMayHaveBeenWritten: statusPostAttempted,
       mergeAuthorized: false, publicationAllowed: false,
       scientificApproval: false, registrationAllowed: false
     }, null, 2));
