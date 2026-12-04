@@ -347,7 +347,7 @@ async function runLocalPolicyTests(get, root) {
   }
   return result;
 }
-function runSelfTests() {
+export function runSelfTests() {
   const fakeTree = (sha, files) => ({
     sha, truncated: false,
     tree: [
