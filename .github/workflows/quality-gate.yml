@@ -16,4 +16,5 @@ jobs:
         with:
           node-version: '22'
       - run: node --check pr12-review-runner.mjs
+      - run: node -e "const fs=require('node:fs'),c=require('node:crypto');console.log('PR12_REVIEW_RUNNER_SHA256='+c.createHash('sha256').update(fs.readFileSync('pr12-review-runner.mjs')).digest('hex'))"
       - run: node --test gate.test.mjs append-only-policy.test.mjs append-only-schema.test.mjs
